@@ -10,6 +10,7 @@ interface HeaderProps {
 export function Header({ activeView, focusMode, onNavigate, onToggleFocus }: HeaderProps) {
   const navItems: { view: AppView; label: string }[] = [
     { view: 'timeline', label: 'Frise' },
+    { view: 'minecraft', label: 'Aventure' },
     { view: 'badges', label: 'Récompenses' },
     { view: 'parents', label: 'Parents' },
   ];

@@ -48,12 +48,12 @@ export function useSpeech(rate: number = 0.95) {
   }, [canSpeak]);
 
   const speak = useCallback(
-    (text: string) => {
+    (text: string, rateOverride?: number) => {
       if (!canSpeak || !text.trim()) return;
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = 'fr-FR';
-      utterance.rate = rate;
+      utterance.rate = rateOverride ?? rate;
       utterance.pitch = 1;
 
       const voices = window.speechSynthesis.getVoices();

@@ -19,6 +19,7 @@ interface SessionSummaryViewProps {
   chestsAvailable: number;
   soundEnabled: boolean;
   isCalibration?: boolean;
+  isWordQuiz?: boolean;
   lockedByParent: boolean;
   onOpenChest: (preferEra: SessionSummary['eraId']) => { relicId: string | null; bonusFeathers: number };
   onContinueEra: () => void;
@@ -33,6 +34,7 @@ export function SessionSummaryView({
   chestsAvailable,
   soundEnabled,
   isCalibration = false,
+  isWordQuiz = false,
   lockedByParent,
   onOpenChest,
   onContinueEra,
@@ -64,9 +66,11 @@ export function SessionSummaryView({
         <p className="text-xs font-medium" style={{ color: 'var(--cp-ink-muted)' }}>
           {isCalibration
             ? 'Calibrage terminé'
-            : summary.isDailyQuest
-              ? 'Défi mixte du jour terminé · Bonus +35 XP inclus'
-              : `Micro-session terminée · ${era.title}`}
+            : isWordQuiz
+              ? 'Quiz des Mots terminé · Dictée & Lecture'
+              : summary.isDailyQuest
+                ? 'Défi mixte du jour terminé · Bonus +35 XP inclus'
+                : `Micro-session terminée · ${era.title}`}
         </p>
         <h1
           className="font-display mt-2 text-3xl font-semibold"
@@ -81,9 +85,11 @@ export function SessionSummaryView({
         <p className="mt-2 text-sm sm:text-base" style={{ color: 'var(--cp-ink-muted)' }}>
           {isCalibration
             ? `Nous te proposons de démarrer au Niveau ${summary.leveledUpTo ?? currentLevel}. Tu pourras l’ajuster librement.`
-            : summary.isDailyQuest
-              ? `Tu as traversé ${summary.challengeCount} époques différentes aujourd’hui.`
-              : `Tu as complété ${summary.challengeCount} défis sur ${era.shortTitle}.`}
+            : isWordQuiz
+              ? `Tu as révisé ${summary.challengeCount} mot${summary.challengeCount > 1 ? 's' : ''} d’orthographe et d’histoire.`
+              : summary.isDailyQuest
+                ? `Tu as traversé ${summary.challengeCount} époques différentes aujourd’hui.`
+                : `Tu as complété ${summary.challengeCount} défis sur ${era.shortTitle}.`}
         </p>
 
         {/* Key rewards row (4 rich stats) */}
@@ -257,7 +263,7 @@ export function SessionSummaryView({
             onClick={onContinueEra}
             className="cp-btn-primary inline-flex cursor-pointer items-center justify-center gap-1.5 px-4 py-3 text-sm font-semibold"
           >
-            <span>Continuer cette époque</span>
+            <span>{isWordQuiz ? 'Rejouer le quiz' : 'Continuer cette époque'}</span>
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </button>
 

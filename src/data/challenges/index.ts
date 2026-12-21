@@ -5,6 +5,7 @@ import {
   EraId,
   PacingMode,
   ScopeFilter,
+  SpellingWord,
 } from '../../types';
 import { ANTIQUITE_CHALLENGES } from './antiquite';
 import { CONTEMPORAIN_CHALLENGES } from './contemporain';
@@ -13,6 +14,10 @@ import { MOYEN_AGE_CHALLENGES } from './moyenAge';
 import { PREHISTOIRE_CHALLENGES } from './prehistoire';
 import { RENAISSANCE_CHALLENGES } from './renaissance';
 import { REVOLUTION_CHALLENGES } from './revolution';
+import {
+  STARTER_WORDS_SUGGESTIONS,
+  buildSpellWordChallenge,
+} from './readingRituals';
 
 function assignDefaultTier(c: Challenge, idxInPool: number): Challenge {
   if (c.difficultyTier) return c;
@@ -161,6 +166,50 @@ export function buildDailyQuestChallenges(level: ChallengeLevel): Challenge[] {
     const pool = getChallengesForEraAndLevel(eraId, level, 'all');
     return pool[(seed + i * 3) % pool.length];
   });
+}
+
+/**
+ * Builds a dedicated bonus Word Quiz (3 to 5 spelling challenges), prioritizing
+ * unmastered parent words and topping up with curated starter words by era.
+ */
+export function buildSpellingQuizChallenges(
+  spellingWords: SpellingWord[],
+  level: ChallengeLevel,
+  targetCount = 4
+): Challenge[] {
+  const unmastered = spellingWords.filter((w) => !w.mastered);
+  const mastered = spellingWords.filter((w) => w.mastered);
+  const orderedParent = [...shuffle(unmastered), ...shuffle(mastered)];
+
+  const picked: Challenge[] = [];
+  const usedWords = new Set<string>();
+
+  for (const w of orderedParent) {
+    if (picked.length >= targetCount) break;
+    const key = w.word.trim().toLowerCase();
+    if (usedWords.has(key)) continue;
+    usedWords.add(key);
+    picked.push(buildSpellWordChallenge(w, true, level));
+  }
+
+  if (picked.length < targetCount) {
+    const starterShuffled = shuffle(STARTER_WORDS_SUGGESTIONS);
+    for (let i = 0; i < starterShuffled.length && picked.length < targetCount; i++) {
+      const s = starterShuffled[i];
+      const key = s.word.trim().toLowerCase();
+      if (usedWords.has(key)) continue;
+      usedWords.add(key);
+      picked.push(
+        buildSpellWordChallenge(
+          { id: `starter-${key}`, word: s.word, hintSentence: s.hintSentence, eraId: s.eraId },
+          false,
+          level
+        )
+      );
+    }
+  }
+
+  return picked;
 }
 
 /**

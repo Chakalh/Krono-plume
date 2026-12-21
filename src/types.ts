@@ -18,7 +18,57 @@ export type ChallengeType =
   | 'qcm_correct'
   | 'guided_write'
   | 'complex_write'
-  | 'chronology';
+  | 'chronology'
+  | 'spell_word';
+
+export type HeroClassId = 'scribe' | 'eclaireur' | 'conteur';
+
+export interface HeroClassDef {
+  id: HeroClassId;
+  title: string;
+  shortRole: string;
+  bonusLabel: string;
+  accentColor: string;
+  code: string;
+}
+
+export const HERO_CLASSES: Record<HeroClassId, HeroClassDef> = {
+  scribe: {
+    id: 'scribe',
+    title: 'Le Scribe',
+    shortRole: 'Gardien des mots',
+    bonusLabel: '+20 % XP sur les rédactions',
+    accentColor: '#1E4D7B',
+    code: 'SC',
+  },
+  eclaireur: {
+    id: 'eclaireur',
+    title: 'L’Éclaireur',
+    shortRole: 'Voyageur des dates',
+    bonusLabel: '+25 % Plumes d’or sur les chronologies',
+    accentColor: '#235E4A',
+    code: 'EC',
+  },
+  conteur: {
+    id: 'conteur',
+    title: 'Le Conteur',
+    shortRole: 'Voix de l’histoire',
+    bonusLabel: '+20 % Plumes d’or sur les dictées & lectures',
+    accentColor: '#8B5E34',
+    code: 'CO',
+  },
+};
+
+export interface SpellingWord {
+  id: string;
+  word: string;
+  hintSentence?: string;
+  eraId?: EraId;
+  attempts: number;
+  successes: number;
+  mastered: boolean;
+  addedAt: number;
+}
 
 export type DifficultyTier = 1 | 2 | 3;
 
@@ -153,13 +203,22 @@ export interface ComplexWriteChallenge extends BaseChallenge {
   minWords: number;
 }
 
+export interface SpellWordChallenge extends BaseChallenge {
+  type: 'spell_word';
+  targetWord: string;
+  spokenSentence: string;
+  spellingWordId?: string;
+  isParentWord?: boolean;
+}
+
 export type Challenge =
   | OrderChallenge
   | FillBlankChallenge
   | ChronologyChallenge
   | QcmCorrectChallenge
   | GuidedWriteChallenge
-  | ComplexWriteChallenge;
+  | ComplexWriteChallenge
+  | SpellWordChallenge;
 
 export interface WeightedScore {
   syntax: number; // 0..100 (weight 25%)
@@ -243,10 +302,16 @@ export interface EraProgress {
 export interface AppState {
   onboardingDone: boolean;
   studentName: string;
+  heroClass: HeroClassId;
   schoolLevel: SchoolLevel;
   currentLevel: ChallengeLevel;
   maxUnlockedLevel: ChallengeLevel;
   selectedEra: EraId;
+  unlockedEras: EraId[];
+  timeKeys: number;
+  rpgLocksEnabled: boolean;
+  spellingWords: SpellingWord[];
+  includeParentWordsInSessions: boolean;
   pacingMode: PacingMode;
   scopeFilter: ScopeFilter;
   xp: number;
@@ -269,9 +334,24 @@ export interface AppState {
   focusSettings: FocusSettings;
   parentSettings: ParentSettings;
   sessionLength: 3 | 4 | 5;
+  minecraftState: MinecraftState;
 }
 
-export type AppView = 'onboarding' | 'timeline' | 'exercise' | 'summary' | 'badges' | 'parents';
+export interface MinecraftState {
+  completedChapters: EraId[];
+  cooldownUntil: number | null;
+  lastCooldownReason: string | null;
+  penaltyMinutes: 0 | 1 | 3 | 5;
+}
+
+export type AppView =
+  | 'onboarding'
+  | 'timeline'
+  | 'minecraft'
+  | 'exercise'
+  | 'summary'
+  | 'badges'
+  | 'parents';
 
 export const SCHOOL_LEVEL_LABELS: Record<SchoolLevel, { label: string; sub: string; defaultChallengeLevel: ChallengeLevel }> = {
   cp_ce1: { label: 'CP – CE1', sub: 'Premières phrases', defaultChallengeLevel: 1 },

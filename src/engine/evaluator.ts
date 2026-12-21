@@ -8,6 +8,7 @@ import {
   GuidedWriteChallenge,
   OrderChallenge,
   QcmCorrectChallenge,
+  SpellWordChallenge,
   WeightedScore,
 } from '../types';
 
@@ -208,6 +209,55 @@ function evaluateChronology(
     strengths,
     errorTags,
     correctionDetail: exact ? undefined : challenge.modelAnswer,
+  };
+}
+
+function evaluateSpellWord(challenge: SpellWordChallenge, rawText: string): EvaluationResult {
+  const typed = rawText.trim();
+  const target = challenge.targetWord.trim();
+  const exact = typed.toLowerCase() === target.toLowerCase();
+  const accentOnly = !exact && normalize(typed) === normalize(target);
+
+  // Simple character closeness ratio
+  const maxLen = Math.max(1, target.length, typed.length);
+  let samePos = 0;
+  for (let i = 0; i < Math.min(target.length, typed.length); i++) {
+    if (normalize(target[i]) === normalize(typed[i])) samePos++;
+  }
+  const closeness = samePos / maxLen;
+
+  const syntax = exact ? 100 : accentOnly ? 92 : Math.max(30, Math.round(40 + closeness * 50));
+  const grammar = exact ? 100 : accentOnly ? 78 : Math.max(25, Math.round(closeness * 90));
+  const history = exact ? 100 : accentOnly ? 95 : Math.max(35, Math.round(35 + closeness * 60));
+  const score = computeTotal(syntax, grammar, history);
+
+  const strengths: string[] = [];
+  const errorTags: ErrorTag[] = [];
+
+  if (exact) {
+    strengths.push('Orthographe exacte', 'Écoute attentive');
+  } else if (accentOnly) {
+    strengths.push('Toutes les lettres sont bonnes');
+    errorTags.push('mot_cle_historique');
+  } else {
+    errorTags.push('mot_cle_historique');
+    if (samePos > 0) strengths.push(`${samePos} lettre(s) bien placée(s)`);
+  }
+
+  const feedbackShort = exact
+    ? `Parfait ! Tu sais écrire « ${target} » sans faute. ${challenge.isParentWord ? 'Mot validé dans le carnet !' : 'Bravo !'}`
+    : accentOnly
+      ? `Presque parfait ! Il manque ou il y a un petit accent différent. Écris bien « ${target} ».`
+      : `Tu t’en approches ! Observe bien les lettres de « ${target} » et réessaie avec l’indice.`;
+
+  return {
+    score,
+    passed: score.total >= 65,
+    needsScaffolding: score.total < 65,
+    feedbackShort,
+    strengths,
+    errorTags,
+    correctionDetail: exact ? undefined : target,
   };
 }
 
@@ -441,6 +491,8 @@ export async function evaluateChallenge(
       return evaluateFillBlank(challenge, submission.selectedBlanks ?? []);
     case 'chronology':
       return evaluateChronology(challenge, submission.orderedEventIds ?? []);
+    case 'spell_word':
+      return evaluateSpellWord(challenge, submission.textResponse ?? '');
     case 'qcm_correct':
       return evaluateQcmCorrect(
         challenge,

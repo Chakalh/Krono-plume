@@ -2,11 +2,13 @@ import { useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  BookText,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Flame,
+  KeyRound,
   Lock,
   Sparkles,
 } from 'lucide-react';
@@ -15,6 +17,7 @@ import {
   CHALLENGE_LEVEL_LABELS,
   ChallengeLevel,
   EraId,
+  HeroClassId,
   LEVEL_DETAILED_SPECS,
   PACING_LABELS,
   PacingMode,
@@ -24,17 +27,23 @@ import {
 import { ERA_MAP, ERAS } from '../data/eras';
 import { getChallengesForEra, getTotalChallengeCount } from '../data/challenges';
 import { EraImage } from './EraImage';
+import { HeroRpgCard } from './HeroRpgCard';
 
 interface TimelineViewProps {
   state: AppState;
   onSelectEra: (eraId: EraId) => void;
+  onChangeHeroClass: (heroClass: HeroClassId) => void;
   onChangeLevel: (level: ChallengeLevel) => void;
   onChangePacing: (pacing: PacingMode) => void;
   onChangeScopeFilter: (scope: ScopeFilter) => void;
   onChangeSessionLength: (len: 3 | 4 | 5) => void;
   onStartSession: (eraId: EraId) => void;
+  onRequestUnlockEra: (eraId: EraId) => void;
+  onQuickUnlockWithKey: (eraId: EraId) => void;
   onStartDailyQuest: () => void;
+  onStartWordQuiz: () => void;
   onStartCalibration: () => void;
+  onOpenMinecraft: () => void;
 }
 
 const SCOPE_OPTIONS: { value: ScopeFilter; label: string }[] = [
@@ -47,13 +56,18 @@ const SCOPE_OPTIONS: { value: ScopeFilter; label: string }[] = [
 export function TimelineView({
   state,
   onSelectEra,
+  onChangeHeroClass,
   onChangeLevel,
   onChangePacing,
   onChangeScopeFilter,
   onChangeSessionLength,
   onStartSession,
+  onRequestUnlockEra,
+  onQuickUnlockWithKey,
   onStartDailyQuest,
+  onStartWordQuiz,
   onStartCalibration,
+  onOpenMinecraft,
 }: TimelineViewProps) {
   const [showAtlas, setShowAtlas] = useState(true);
   const [showLevelGuide, setShowLevelGuide] = useState(false);
@@ -64,6 +78,11 @@ export function TimelineView({
   const totalChallenges = getTotalChallengeCount();
   const isLevelLockedByParent = state.parentSettings.lockedSchoolLevel !== null;
 
+  const isEraLocked = (id: EraId) =>
+    state.rpgLocksEnabled && !state.unlockedEras.includes(id);
+  const activeEraLocked = isEraLocked(activeEra.id);
+
+  const unmasteredWordsCount = state.spellingWords.filter((w) => !w.mastered).length;
   const rank = getPlumeRank(state.xp);
   const todayKey = new Date().toISOString().slice(0, 10);
   const dailyDone = state.dailyQuestCompletedDate === todayKey;
@@ -194,6 +213,9 @@ export function TimelineView({
           )}
         </div>
       </div>
+
+      {/* Compact RPG Traveler strip */}
+      <HeroRpgCard state={state} onChangeHeroClass={onChangeHeroClass} />
 
       {/* Expandable detailed difficulty guide */}
       {showLevelGuide && (
@@ -387,14 +409,37 @@ export function TimelineView({
                 <span>{showAtlas ? 'Masquer les repères d’époque' : 'Voir les repères d’époque'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => onStartSession(activeEra.id)}
-                className="cp-btn-primary inline-flex cursor-pointer items-center gap-2 whitespace-nowrap px-5 py-2.5 text-sm font-semibold"
-              >
-                <span>Commencer la session</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              {activeEraLocked ? (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {state.timeKeys > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onQuickUnlockWithKey(activeEra.id)}
+                      className="cp-btn-secondary inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-4 py-2.5 text-xs font-semibold"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" style={{ color: 'var(--cp-amber)' }} aria-hidden="true" />
+                      <span>Utiliser 1 Clé ({state.timeKeys})</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onRequestUnlockEra(activeEra.id)}
+                    className="cp-btn-primary inline-flex cursor-pointer items-center gap-2 whitespace-nowrap px-5 py-2.5 text-sm font-semibold"
+                  >
+                    <Lock className="h-4 w-4" aria-hidden="true" />
+                    <span>Débloquer cette époque</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onStartSession(activeEra.id)}
+                  className="cp-btn-primary inline-flex cursor-pointer items-center gap-2 whitespace-nowrap px-5 py-2.5 text-sm font-semibold"
+                >
+                  <span>Commencer la session</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -467,44 +512,110 @@ export function TimelineView({
         )}
       </div>
 
-      {/* Daily Cross-Era Quest strip */}
-      <div
-        className="cp-card mt-5 flex flex-wrap items-center justify-between gap-4 px-5 py-4"
-        style={{
-          backgroundColor: dailyDone ? 'var(--cp-success-soft)' : 'var(--cp-surface)',
-          borderColor: dailyDone ? 'var(--cp-success)' : 'var(--cp-border)',
-        }}
-      >
-        <div className="flex items-start gap-3">
-          <Calendar
-            className="mt-0.5 h-5 w-5 shrink-0"
-            style={{ color: dailyDone ? 'var(--cp-success)' : 'var(--cp-accent)' }}
-            aria-hidden="true"
-          />
-          <div>
-            <p className="text-sm font-semibold" style={{ color: 'var(--cp-ink)' }}>
-              {dailyDone
-                ? 'Défi mixte du jour accompli'
-                : 'Défi mixte du jour · 3 époques variées (+35 XP bonus)'}
-            </p>
-            <p className="text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
-              {dailyDone
-                ? 'Bravo ! Reviens demain pour une nouvelle traversée, ou explore librement la frise.'
-                : `Une traversée rapide de 3 défis (${CHALLENGE_LEVEL_LABELS[state.currentLevel].label}) pour entretenir ta série sans pression.`}
-            </p>
+      {/* Daily Cross-Era Quest + Bonus Word Quiz */}
+      <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div
+          className="cp-card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+          style={{
+            backgroundColor: dailyDone ? 'var(--cp-success-soft)' : 'var(--cp-surface)',
+            borderColor: dailyDone ? 'var(--cp-success)' : 'var(--cp-border)',
+          }}
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Calendar
+              className="mt-0.5 h-5 w-5 shrink-0"
+              style={{ color: dailyDone ? 'var(--cp-success)' : 'var(--cp-accent)' }}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: 'var(--cp-ink)' }}>
+                {dailyDone
+                  ? 'Défi mixte du jour accompli'
+                  : 'Défi mixte du jour · +35 XP bonus'}
+              </p>
+              <p className="text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
+                {dailyDone
+                  ? 'Bravo ! Reviens demain ou rejoue pour le plaisir.'
+                  : `3 défis variés (${CHALLENGE_LEVEL_LABELS[state.currentLevel].label}).`}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onStartDailyQuest}
+            className={
+              dailyDone
+                ? 'cp-btn-secondary cursor-pointer whitespace-nowrap px-4 py-2 text-xs font-semibold'
+                : 'cp-btn-primary cursor-pointer whitespace-nowrap px-4 py-2 text-xs font-semibold'
+            }
+          >
+            {dailyDone ? 'Rejouer' : 'Lancer'}
+          </button>
         </div>
 
+        <div
+          className="cp-card flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+          style={{
+            backgroundColor: 'var(--cp-surface)',
+            borderColor: unmasteredWordsCount > 0 ? 'var(--cp-amber)' : 'var(--cp-border)',
+          }}
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <BookText
+              className="mt-0.5 h-5 w-5 shrink-0"
+              style={{ color: 'var(--cp-amber)' }}
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: 'var(--cp-ink)' }}>
+                Quiz des Mots · Dictée & Lecture
+              </p>
+              <p className="text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
+                {unmasteredWordsCount > 0
+                  ? `${unmasteredWordsCount} mot${unmasteredWordsCount > 1 ? 's' : ''} du carnet à maîtriser · bonus XP, Plumes & Coffre.`
+                  : 'Entraîne-toi sur les mots clés de l’histoire pour gagner un coffre bonus.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onStartWordQuiz}
+            className="cp-btn-primary cursor-pointer whitespace-nowrap px-4 py-2 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--cp-amber)' }}
+          >
+            Jouer le quiz
+          </button>
+        </div>
+      </div>
+
+      {/* Mode Aventure (Blocs) feature strip */}
+      <div
+        className="cp-card mt-4 flex flex-wrap items-center justify-between gap-4 px-5 py-4"
+        style={{
+          backgroundColor: 'var(--cp-surface-subtle)',
+          borderColor: 'var(--cp-border-strong)',
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold" style={{ color: 'var(--cp-ink)' }}>
+            Mode Aventure en blocs · Révolution française &amp; 5 autres époques
+          </p>
+          <p className="mt-0.5 text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
+            Incarne un sans-culotte pour prendre la Bastille, poursuivre Louis XVI et lire la Déclaration des droits de l’homme.
+            {state.minecraftState.penaltyMinutes > 0
+              ? ` Pause de ${state.minecraftState.penaltyMinutes} min en cas d’erreur.`
+              : ''}
+          </p>
+        </div>
         <button
           type="button"
-          onClick={onStartDailyQuest}
-          className={
-            dailyDone
-              ? 'cp-btn-secondary cursor-pointer whitespace-nowrap px-4 py-2 text-xs font-semibold'
-              : 'cp-btn-primary cursor-pointer whitespace-nowrap px-4 py-2 text-xs font-semibold'
-          }
+          onClick={onOpenMinecraft}
+          className="cp-btn-primary inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap px-4 py-2 text-xs font-semibold"
         >
-          {dailyDone ? 'Rejouer le défi' : 'Lancer le défi du jour'}
+          <span>Ouvrir l’aventure</span>
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 
@@ -521,6 +632,7 @@ export function TimelineView({
           <div className="relative grid grid-cols-6 gap-3">
             {ERAS.map((era) => {
               const active = era.id === state.selectedEra;
+              const locked = isEraLocked(era.id);
               return (
                 <button
                   key={`axis-${era.id}`}
@@ -544,7 +656,7 @@ export function TimelineView({
                           }
                     }
                   >
-                    {era.order}
+                    {locked ? <Lock className="h-3 w-3" aria-hidden="true" /> : era.order}
                   </span>
                 </button>
               );
@@ -555,6 +667,7 @@ export function TimelineView({
         <div className="mt-1 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
           {ERAS.map((era) => {
             const selected = era.id === state.selectedEra;
+            const locked = isEraLocked(era.id);
             const prog = state.eraProgress[era.id];
             const count = getChallengesForEra(era.id).length;
             return (
@@ -573,6 +686,7 @@ export function TimelineView({
                     : {
                         backgroundColor: 'var(--cp-surface)',
                         borderColor: 'var(--cp-border)',
+                        opacity: locked ? 0.85 : 1,
                       }
                 }
               >
@@ -589,14 +703,19 @@ export function TimelineView({
                     </p>
                   </div>
                   <div className="mt-2.5 flex items-center justify-between text-[11px]" style={{ color: 'var(--cp-ink-muted)' }}>
-                    {prog.attempts > 0 ? (
+                    {locked ? (
+                      <span className="inline-flex items-center gap-1 font-medium" style={{ color: 'var(--cp-amber)' }}>
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                        <span>À ouvrir</span>
+                      </span>
+                    ) : prog.attempts > 0 ? (
                       <span className="font-mono-num">{prog.avgScore}/100</span>
                     ) : (
                       <span className="font-mono-num">{count} défis</span>
                     )}
-                    {prog.badgeUnlocked ? (
+                    {!locked && prog.badgeUnlocked ? (
                       <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--cp-success)' }} aria-label="Badge obtenu" />
-                    ) : prog.sparks > 0 ? (
+                    ) : !locked && prog.sparks > 0 ? (
                       <span className="inline-flex items-center gap-0.5 font-mono-num">
                         <Sparkles className="h-3 w-3" style={{ color: 'var(--cp-amber)' }} aria-hidden="true" />
                         {prog.sparks}

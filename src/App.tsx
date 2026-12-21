@@ -7,18 +7,22 @@ import {
   ChallengeLevel,
   EraId,
   FocusSettings,
+  HeroClassId,
   PacingMode,
   ParentSettings,
   SCHOOL_LEVEL_LABELS,
   SchoolLevel,
   ScopeFilter,
   SessionSummary,
+  SpellingWord,
 } from './types';
 import {
   buildDailyQuestChallenges,
   buildSessionChallenges,
+  buildSpellingQuizChallenges,
   getCalibrationChallenges,
 } from './data/challenges';
+import { buildSpellWordChallenge } from './data/challenges/readingRituals';
 import {
   grantCollectorTrophies,
   loadAppState,
@@ -27,6 +31,7 @@ import {
   resetAppState,
   saveAppState,
 } from './engine/storage';
+import { playChime } from './engine/sound';
 import { Header } from './components/Header';
 import { FocusToolbar } from './components/FocusToolbar';
 import { OnboardingView } from './components/OnboardingView';
@@ -35,6 +40,8 @@ import { ExerciseView } from './components/ExerciseView';
 import { SessionSummaryView } from './components/SessionSummaryView';
 import { BadgesView } from './components/BadgesView';
 import { ParentDashboardView } from './components/ParentDashboardView';
+import { GatekeeperModal } from './components/GatekeeperModal';
+import { MinecraftGameView } from './components/MinecraftGameView';
 
 const FONT_SCALES = [0.94, 1, 1.12, 1.24];
 
@@ -46,6 +53,8 @@ export default function App() {
   const [activeChallenges, setActiveChallenges] = useState<Challenge[]>([]);
   const [isCalibration, setIsCalibration] = useState(false);
   const [isDailyQuest, setIsDailyQuest] = useState(false);
+  const [isWordQuiz, setIsWordQuiz] = useState(false);
+  const [unlockModalEra, setUnlockModalEra] = useState<EraId | null>(null);
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
 
   // Persist automatically on every state change
@@ -123,13 +132,14 @@ export default function App() {
     setActiveChallenges(getCalibrationChallenges());
     setIsCalibration(true);
     setIsDailyQuest(false);
+    setIsWordQuiz(false);
     setView('exercise');
   };
 
   const handleStartSession = (eraId: EraId, overrideLevel?: ChallengeLevel) => {
     const lvl = overrideLevel ?? state.currentLevel;
     const recentIds = state.attempts.map((a) => a.challengeId);
-    const chosen = buildSessionChallenges(
+    const base = buildSessionChallenges(
       eraId,
       lvl,
       state.sessionLength,
@@ -137,6 +147,19 @@ export default function App() {
       state.pacingMode,
       state.scopeFilter
     );
+
+    // Optionally weave 1 unmastered parent spelling word into the micro-session
+    let chosen = base;
+    if (state.includeParentWordsInSessions && state.spellingWords.length > 0) {
+      const candidate =
+        state.spellingWords.find((w) => !w.mastered && w.eraId === eraId) ??
+        state.spellingWords.find((w) => !w.mastered);
+      if (candidate && chosen.length >= 2) {
+        const spellChallenge = buildSpellWordChallenge(candidate, true, lvl);
+        chosen = [...chosen.slice(0, chosen.length - 1), spellChallenge];
+      }
+    }
+
     setState((prev) => ({
       ...prev,
       selectedEra: eraId,
@@ -145,6 +168,7 @@ export default function App() {
     setActiveChallenges(chosen);
     setIsCalibration(false);
     setIsDailyQuest(false);
+    setIsWordQuiz(false);
     setView('exercise');
   };
 
@@ -153,7 +177,102 @@ export default function App() {
     setActiveChallenges(chosen);
     setIsCalibration(false);
     setIsDailyQuest(true);
+    setIsWordQuiz(false);
     setView('exercise');
+  };
+
+  const handleStartWordQuiz = () => {
+    const chosen = buildSpellingQuizChallenges(state.spellingWords, state.currentLevel, 4);
+    setActiveChallenges(chosen);
+    setIsCalibration(false);
+    setIsDailyQuest(false);
+    setIsWordQuiz(true);
+    setView('exercise');
+  };
+
+  const handleUnlockEra = (eraId: EraId, usedTimeKey: boolean) => {
+    if (state.focusSettings.soundEnabled) playChime('level_up');
+    setState((prev) => {
+      if (prev.unlockedEras.includes(eraId)) return prev;
+      const nextKeys = usedTimeKey ? Math.max(0, prev.timeKeys - 1) : prev.timeKeys;
+      return grantCollectorTrophies({
+        ...prev,
+        unlockedEras: [...prev.unlockedEras, eraId],
+        selectedEra: eraId,
+        timeKeys: nextKeys,
+        xp: prev.xp + (usedTimeKey ? 20 : 50),
+        goldFeathers: prev.goldFeathers + (usedTimeKey ? 15 : 30),
+        chestsAvailable: prev.chestsAvailable + (usedTimeKey ? 0 : 1),
+      });
+    });
+    setUnlockModalEra(null);
+  };
+
+  const handleAddSpellingWord = (word: string, hintSentence?: string, eraId?: EraId) => {
+    const cleaned = word.trim();
+    if (!cleaned) return;
+    setState((prev) => {
+      if (prev.spellingWords.some((w) => w.word.toLowerCase() === cleaned.toLowerCase())) {
+        return prev;
+      }
+      const nextWord: SpellingWord = {
+        id: `sw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        word: cleaned,
+        hintSentence: hintSentence?.trim() || undefined,
+        eraId,
+        attempts: 0,
+        successes: 0,
+        mastered: false,
+        addedAt: Date.now(),
+      };
+      return { ...prev, spellingWords: [nextWord, ...prev.spellingWords] };
+    });
+  };
+
+  const handleAddBulkSpellingWords = (rawText: string, eraId?: EraId): number => {
+    const tokens = rawText
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+    const uniqueNew: SpellingWord[] = [];
+    const existing = new Set(state.spellingWords.map((w) => w.word.toLowerCase()));
+    for (const tok of tokens) {
+      const key = tok.toLowerCase();
+      if (existing.has(key)) continue;
+      existing.add(key);
+      uniqueNew.push({
+        id: `sw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        word: tok,
+        eraId,
+        attempts: 0,
+        successes: 0,
+        mastered: false,
+        addedAt: Date.now(),
+      });
+    }
+    if (uniqueNew.length > 0) {
+      setState((prev) => ({
+        ...prev,
+        spellingWords: [...uniqueNew, ...prev.spellingWords],
+      }));
+    }
+    return uniqueNew.length;
+  };
+
+  const handleDeleteSpellingWord = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      spellingWords: prev.spellingWords.filter((w) => w.id !== id),
+    }));
+  };
+
+  const handleResetSpellingWord = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      spellingWords: prev.spellingWords.map((w) =>
+        w.id === id ? { ...w, mastered: false, successes: 0 } : w
+      ),
+    }));
   };
 
   const handleFinishSession = (
@@ -230,6 +349,8 @@ export default function App() {
     setLastSummary(null);
     setActiveChallenges([]);
     setIsDailyQuest(false);
+    setIsWordQuiz(false);
+    setUnlockModalEra(null);
     setView('onboarding');
   };
 
@@ -308,6 +429,9 @@ export default function App() {
           <TimelineView
             state={state}
             onSelectEra={(eraId) => setState((prev) => ({ ...prev, selectedEra: eraId }))}
+            onChangeHeroClass={(heroClass: HeroClassId) =>
+              setState((prev) => ({ ...prev, heroClass }))
+            }
             onChangeLevel={(level) =>
               setState((prev) => ({
                 ...prev,
@@ -324,8 +448,67 @@ export default function App() {
               setState((prev) => ({ ...prev, sessionLength: len }))
             }
             onStartSession={(eraId) => handleStartSession(eraId)}
+            onRequestUnlockEra={(eraId) => setUnlockModalEra(eraId)}
+            onQuickUnlockWithKey={(eraId) => handleUnlockEra(eraId, true)}
             onStartDailyQuest={handleStartDailyQuest}
+            onStartWordQuiz={handleStartWordQuiz}
             onStartCalibration={() => handleStartCalibration()}
+            onOpenMinecraft={() => setView('minecraft')}
+          />
+        )}
+
+        {view === 'minecraft' && (
+          <MinecraftGameView
+            state={state}
+            onBackToTimeline={() => setView('timeline')}
+            onWrongAnswerPenalty={(reason) =>
+              setState((prev) => ({
+                ...prev,
+                minecraftState: {
+                  ...prev.minecraftState,
+                  cooldownUntil:
+                    Date.now() + prev.minecraftState.penaltyMinutes * 60_000,
+                  lastCooldownReason: reason,
+                },
+              }))
+            }
+            onClearCooldown={() =>
+              setState((prev) => ({
+                ...prev,
+                minecraftState: {
+                  ...prev.minecraftState,
+                  cooldownUntil: null,
+                  lastCooldownReason: null,
+                },
+              }))
+            }
+            onCompleteStageReward={(xp, feathers) =>
+              setState((prev) =>
+                grantCollectorTrophies({
+                  ...prev,
+                  xp: prev.xp + xp,
+                  goldFeathers: prev.goldFeathers + feathers,
+                })
+              )
+            }
+            onCompleteChapter={(eraId) =>
+              setState((prev) => {
+                const alreadyDone = prev.minecraftState.completedChapters.includes(eraId);
+                return grantCollectorTrophies({
+                  ...prev,
+                  xp: prev.xp + (alreadyDone ? 25 : 50),
+                  goldFeathers: prev.goldFeathers + (alreadyDone ? 15 : 35),
+                  chestsAvailable: prev.chestsAvailable + (alreadyDone ? 0 : 1),
+                  timeKeys: prev.timeKeys + (alreadyDone ? 0 : 1),
+                  minecraftState: {
+                    ...prev.minecraftState,
+                    completedChapters: alreadyDone
+                      ? prev.minecraftState.completedChapters
+                      : [...prev.minecraftState.completedChapters, eraId],
+                  },
+                });
+              })
+            }
           />
         )}
 
@@ -334,6 +517,7 @@ export default function App() {
             challenges={activeChallenges}
             isCalibration={isCalibration}
             isDailyQuest={isDailyQuest}
+            isWordQuiz={isWordQuiz}
             voiceHelpEnabled={state.parentSettings.voiceHelpEnabled}
             soundEnabled={state.focusSettings.soundEnabled}
             speechRate={state.focusSettings.speechRate}
@@ -353,10 +537,15 @@ export default function App() {
             chestsAvailable={state.chestsAvailable}
             soundEnabled={state.focusSettings.soundEnabled}
             isCalibration={isCalibration}
+            isWordQuiz={isWordQuiz}
             lockedByParent={state.parentSettings.lockedSchoolLevel !== null}
             onOpenChest={(preferEra) => handleOpenChest(preferEra)}
             onContinueEra={() =>
-              lastSummary.isDailyQuest ? handleStartDailyQuest() : handleStartSession(lastSummary.eraId)
+              isWordQuiz
+                ? handleStartWordQuiz()
+                : lastSummary.isDailyQuest
+                  ? handleStartDailyQuest()
+                  : handleStartSession(lastSummary.eraId)
             }
             onChangeEra={() => setView('timeline')}
             onChallengeNextLevel={() => {
@@ -382,7 +571,46 @@ export default function App() {
           <ParentDashboardView
             state={state}
             onUpdateParentSettings={updateParentSettings}
+            onToggleRpgLocks={(enabled) =>
+              setState((prev) => ({ ...prev, rpgLocksEnabled: enabled }))
+            }
+            onToggleIncludeParentWords={(enabled) =>
+              setState((prev) => ({ ...prev, includeParentWordsInSessions: enabled }))
+            }
+            onAddSpellingWord={handleAddSpellingWord}
+            onAddBulkSpellingWords={handleAddBulkSpellingWords}
+            onDeleteSpellingWord={handleDeleteSpellingWord}
+            onResetSpellingWord={handleResetSpellingWord}
+            onChangeMinecraftPenalty={(minutes) =>
+              setState((prev) => ({
+                ...prev,
+                minecraftState: { ...prev.minecraftState, penaltyMinutes: minutes },
+              }))
+            }
+            onClearMinecraftCooldown={() =>
+              setState((prev) => ({
+                ...prev,
+                minecraftState: {
+                  ...prev.minecraftState,
+                  cooldownUntil: null,
+                  lastCooldownReason: null,
+                },
+              }))
+            }
             onResetAll={handleResetAll}
+          />
+        )}
+
+        {unlockModalEra && (
+          <GatekeeperModal
+            eraId={unlockModalEra}
+            timeKeys={state.timeKeys}
+            speechRate={state.focusSettings.speechRate}
+            voiceHelpEnabled={state.parentSettings.voiceHelpEnabled}
+            soundEnabled={state.focusSettings.soundEnabled}
+            spellingWords={state.spellingWords}
+            onClose={() => setUnlockModalEra(null)}
+            onUnlock={handleUnlockEra}
           />
         )}
       </main>

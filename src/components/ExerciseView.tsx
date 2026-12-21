@@ -27,6 +27,7 @@ interface ExerciseViewProps {
   challenges: Challenge[];
   isCalibration: boolean;
   isDailyQuest?: boolean;
+  isWordQuiz?: boolean;
   voiceHelpEnabled: boolean;
   soundEnabled: boolean;
   speechRate: number;
@@ -59,6 +60,7 @@ export function ExerciseView({
   challenges,
   isCalibration,
   isDailyQuest = false,
+  isWordQuiz = false,
   voiceHelpEnabled,
   soundEnabled,
   speechRate,
@@ -165,6 +167,9 @@ export function ExerciseView({
     if (challenge.type === 'qcm_correct') {
       return qcmValidated && textValue.trim().length > 3;
     }
+    if (challenge.type === 'spell_word') {
+      return textValue.trim().length > 0;
+    }
     return textValue.trim().length > 4;
   }, [challenge, chosenTokens, chosenEvents, blankValues, qcmValidated, textValue]);
 
@@ -243,6 +248,9 @@ export function ExerciseView({
     if (challenge.type === 'fill_blank') {
       setBlankValues(Array(challenge.correctWords.length).fill(''));
     }
+    if (challenge.type === 'spell_word') {
+      setTextValue('');
+    }
   };
 
   const handleNext = () => {
@@ -289,6 +297,14 @@ export function ExerciseView({
   };
 
   const readAloudText = () => {
+    if (challenge.type === 'spell_word') {
+      if (speech.isSpeaking) {
+        speech.stopSpeaking();
+      } else {
+        speech.speak(`${challenge.targetWord}. ${challenge.spokenSentence}`);
+      }
+      return;
+    }
     const parts = [challenge.title, challenge.contextNote, challenge.instruction];
     if (challenge.type === 'qcm_correct' && qcmValidated) {
       parts.push(`Phrase à corriger : ${challenge.faultySentence}`);
@@ -379,7 +395,13 @@ export function ExerciseView({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs font-medium" style={{ color: 'var(--cp-ink-muted)' }}>
             <span>
-              {isCalibration ? 'Test rapide' : isDailyQuest ? `Défi du jour · ${era.shortTitle}` : era.shortTitle}
+              {isCalibration
+                ? 'Test rapide'
+                : isWordQuiz
+                  ? `Quiz des Mots · ${era.shortTitle}`
+                  : isDailyQuest
+                    ? `Défi du jour · ${era.shortTitle}`
+                    : era.shortTitle}
             </span>
             <span className="mx-2" aria-hidden="true">·</span>
             <span className="font-mono-num">{challenge.dateLabel}</span>
@@ -886,6 +908,108 @@ export function ExerciseView({
                     <>
                       <Mic className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Dictée vocale (optionnelle)</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* --- TYPE 6: SPELL WORD (DICTÉE & LECTURE) --- */}
+        {challenge.type === 'spell_word' && (
+          <div className="mt-5 space-y-4">
+            <div
+              className="flex flex-wrap items-center gap-2.5 rounded-xl border p-4"
+              style={{
+                backgroundColor: 'var(--cp-surface-subtle)',
+                borderColor: 'var(--cp-border)',
+              }}
+            >
+              {voiceHelpEnabled && speech.canSpeak ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => speech.speak(challenge.targetWord)}
+                    className="cp-btn-primary inline-flex cursor-pointer items-center gap-1.5 px-4 py-2 text-xs font-semibold"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Écouter le mot</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speech.speak(challenge.targetWord, 0.78)}
+                    className="cp-btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Vitesse lente (0.8×)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => speech.speak(challenge.spokenSentence)}
+                    className="cp-btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-3.5 py-2 text-xs font-medium"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Écouter la phrase</span>
+                  </button>
+                </>
+              ) : (
+                <p className="text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
+                  Indice : {challenge.scaffolding.reducedTemplate} ({challenge.targetWord.length} lettres)
+                </p>
+              )}
+            </div>
+
+            <input
+              type="text"
+              value={textValue}
+              disabled={Boolean(evaluation)}
+              onChange={(e) => setTextValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && canSubmit && !evaluation && !submitting) {
+                  handleValidate();
+                }
+              }}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Écris le mot entendu ici…"
+              className="w-full rounded-xl border px-4 py-3.5 text-lg font-medium outline-none transition-colors"
+              style={{
+                backgroundColor: 'var(--cp-surface)',
+                borderColor: 'var(--cp-border-strong)',
+                color: 'var(--cp-ink)',
+              }}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: 'var(--cp-ink-muted)' }}>
+              <span className="font-mono-num">
+                {textValue.trim().length} / {challenge.targetWord.length} lettre(s)
+              </span>
+
+              {voiceHelpEnabled && speech.canListen && !evaluation && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    speech.isListening
+                      ? speech.stopListening()
+                      : speech.startListening((t) => setTextValue(t.replace(/[.,!?]/g, '').trim()))
+                  }
+                  className="cp-btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-xs font-medium"
+                  style={
+                    speech.isListening
+                      ? { borderColor: 'var(--cp-danger)', color: 'var(--cp-danger)' }
+                      : undefined
+                  }
+                >
+                  {speech.isListening ? (
+                    <>
+                      <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Arrêter</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Épeler / dicter</span>
                     </>
                   )}
                 </button>

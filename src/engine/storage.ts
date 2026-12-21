@@ -41,10 +41,16 @@ export function createDefaultState(): AppState {
   return {
     onboardingDone: false,
     studentName: '',
+    heroClass: 'scribe',
     schoolLevel: 'ce2_cm2',
     currentLevel: 2,
     maxUnlockedLevel: 2,
-    selectedEra: 'moyen_age',
+    selectedEra: 'prehistoire',
+    unlockedEras: ['prehistoire', 'antiquite'],
+    timeKeys: 1,
+    rpgLocksEnabled: true,
+    spellingWords: [],
+    includeParentWordsInSessions: true,
     pacingMode: 'equilibree',
     scopeFilter: 'all',
     xp: 0,
@@ -80,6 +86,12 @@ export function createDefaultState(): AppState {
       allowGentleTimer: true,
     },
     sessionLength: 3,
+    minecraftState: {
+      completedChapters: [],
+      cooldownUntil: null,
+      lastCooldownReason: null,
+      penaltyMinutes: 5,
+    },
   };
 }
 
@@ -99,6 +111,19 @@ export function loadAppState(): AppState {
       unlockedRelics: Array.isArray(parsed.unlockedRelics) ? parsed.unlockedRelics : [],
       unlockedThemes: Array.isArray(parsed.unlockedThemes) && parsed.unlockedThemes.length > 0 ? parsed.unlockedThemes : ['ivoire'],
       claimedQuests: Array.isArray(parsed.claimedQuests) ? parsed.claimedQuests : [],
+      unlockedEras:
+        Array.isArray(parsed.unlockedEras) && parsed.unlockedEras.length > 0
+          ? parsed.unlockedEras
+          : ['prehistoire', 'antiquite'],
+      spellingWords: Array.isArray(parsed.spellingWords) ? parsed.spellingWords : [],
+      heroClass: parsed.heroClass ?? 'scribe',
+      minecraftState: {
+        ...defaults.minecraftState,
+        ...(parsed.minecraftState || {}),
+        completedChapters: Array.isArray(parsed.minecraftState?.completedChapters)
+          ? parsed.minecraftState.completedChapters
+          : [],
+      },
     };
   } catch {
     return createDefaultState();
@@ -267,20 +292,47 @@ export function recordSessionUpdate(
   const improvedThisSession = newAttempts.filter((a) => a.isSecondAttempt && a.score.total >= 60).length;
   const nextImprovedCount = state.improvedOnRetryCount + improvedThisSession;
 
-  // Earn Plumes d'or generously (every challenge rewards play + bonuses)
+  // Earn Plumes d'or generously + apply RPG hero class bonuses
+  const hero = state.heroClass;
   const challengeFeathers = newAttempts.reduce((sum, a) => {
     const base = 8;
     const perf = Math.round(a.score.total / 12);
     const retryBonus = a.isSecondAttempt && a.score.total >= 60 ? 6 : 0;
-    return sum + base + perf + retryBonus;
+    let raw = base + perf + retryBonus;
+    if (hero === 'eclaireur' && a.type === 'chronology') raw = Math.round(raw * 1.25);
+    if (hero === 'conteur' && a.type === 'spell_word') raw = Math.round(raw * 1.2);
+    return sum + raw;
   }, 0);
   const feathersEarned = challengeFeathers + (isDailyQuest ? 20 : 0) + (unlockedBadgeTitles.length * 25);
 
-  // Reward chest earned automatically after completing any session with avg >= 55 (or daily quest!)
+  // Update parent spelling word mastery stats when spell_word attempts were played
+  const nextSpellingWords = state.spellingWords.map((sw) => {
+    const matching = newAttempts.filter((a) => a.challengeId === `spell-${sw.id}`);
+    if (matching.length === 0) return sw;
+    const addedAttempts = matching.length;
+    const addedSuccess = matching.filter((a) => a.score.total >= 80).length;
+    const totalSuccess = sw.successes + addedSuccess;
+    return {
+      ...sw,
+      attempts: sw.attempts + addedAttempts,
+      successes: totalSuccess,
+      mastered: totalSuccess >= 2 || sw.mastered,
+    };
+  });
+
+  // Reward chest & Time Key bonus!
   const chestEarned = sessionAvg.total >= 55 || isDailyQuest;
   const nextChests = state.chestsAvailable + (chestEarned ? 1 : 0);
+  const earnedTimeKey = unlockedBadgeTitles.length > 0 || (isDailyQuest && sessionAvg.total >= 70);
+  const nextTimeKeys = state.timeKeys + (earnedTimeKey ? 1 : 0);
 
-  const bonusXp = isDailyQuest ? 35 : 0;
+  const writeBonusXp =
+    hero === 'scribe'
+      ? Math.round(
+          newAttempts.filter((a) => a.type === 'guided_write' || a.type === 'complex_write').length * 8
+        )
+      : 0;
+  const bonusXp = (isDailyQuest ? 35 : 0) + writeBonusXp;
   const totalXpEarned = xpEarned + bonusXp;
   const nextXp = state.xp + totalXpEarned;
 
@@ -349,6 +401,8 @@ export function recordSessionUpdate(
     goldFeathers: state.goldFeathers + feathersEarned,
     totalSparks: state.totalSparks + sparksEarned,
     chestsAvailable: nextChests,
+    timeKeys: nextTimeKeys,
+    spellingWords: nextSpellingWords,
     streakDays: nextStreak,
     lastPlayedDate: today,
     dailyQuestCompletedDate: isDailyQuest ? today : state.dailyQuestCompletedDate,
